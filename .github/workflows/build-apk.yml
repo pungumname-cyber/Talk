@@ -26,8 +26,10 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept preinstalled Android SDK licenses
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> $GITHUB_ENV
+          yes | "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Unzip project & prepare web files
         run: |
@@ -50,7 +52,6 @@ jobs:
           echo "Found web files in: $WEB_SRC"
           cp -r "$WEB_SRC"/* www/
 
-          # Clean server/node files if present inside web folder
           rm -f www/server.js www/package.json www/package-lock.json www/*.zip
 
       - name: Setup Capacitor & add Android
@@ -61,7 +62,7 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Add Microphone & Internet permissions
+      - name: Add Microphone permissions
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
