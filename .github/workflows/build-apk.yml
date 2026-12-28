@@ -1,0 +1,82 @@
+name: Unzip & Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Unzip project & prepare web files
+        run: |
+          ZIP_FILE=$(ls -1 *.zip | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Error: Repo mein koi .zip file nahi mili!"
+            exit 1
+          fi
+          echo "Unzipping: $ZIP_FILE"
+          rm -rf extracted www
+          mkdir -p extracted www
+          unzip -o "$ZIP_FILE" -d extracted
+
+          INDEX_PATH=$(find extracted -name "index.html" | head -n 1)
+          if [ -z "$INDEX_PATH" ]; then
+            echo "Error: Zip ke andar index.html nahi mili!"
+            exit 1
+          fi
+          WEB_SRC=$(dirname "$INDEX_PATH")
+          echo "Found web files in: $WEB_SRC"
+          cp -r "$WEB_SRC"/* www/
+
+          # Clean server/node files if present inside web folder
+          rm -f www/server.js www/package.json www/package-lock.json www/*.zip
+
+      - name: Setup Capacitor & add Android
+        run: |
+          if [ ! -f package.json ]; then npm init -y; fi
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 --no-audit --no-fund
+          npx cap init "AI Talk" "com.aitalk.app" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Add Microphone & Internet permissions
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
+            sed -i 's|<application|<uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n    <application|' "$MANIFEST"
+          fi
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Talk-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
